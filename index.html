@@ -195,6 +195,9 @@ h2{letter-spacing:.12em;color:#fff0d9;line-height:1.32;margin:.12em 0 .22em;filt
 @media(max-width:740px){#start,#next{font-size:16px;width:12em}}
 @media(max-height:540px){#start,#next{font-size:14px;min-height:44px;height:44px;width:11.6em}#next{margin-top:3px}#hud{bottom:15%}}
 @media(prefers-reduced-motion:reduce){#start,#next,#start:after,#next:after{transition:none}}
+#home,#stage{transition:opacity .35s ease,visibility .35s}
+body.finale #home,body.finale #stage{opacity:0;visibility:hidden;pointer-events:none}
+@media(prefers-reduced-motion:reduce){#home,#stage{transition:none}}
 </style>
 <svg width="0" height="0" style="position:absolute;width:0;height:0" aria-hidden="true"><defs>
 <filter id="cutInk" x="-8%" y="-12%" width="116%" height="124%" color-interpolation-filters="sRGB">
@@ -1007,6 +1010,7 @@ nav.innerHTML=names.map((name,i)=>(i?'<span></span>':'')+'<button><b></b>'+name+
 let tabs=[...nav.querySelectorAll('button')]
 tabs.forEach((b,i)=>b.onclick=()=>go(i));tabs[0].className='on'
 function update(){
+ document.body.classList.toggle('finale',scene===5&&p>2.45)
  let end=p>=(scene<=1?2:scene===3?4:3),n=Math.min(3,Math.floor(p)),cam=!!stream
  let guide=[
  [cam?'握拳保持，凝聚龙魂':'长按画面，凝聚龙魂',cam?'张开手掌，化作竹骨':'松开后再次长按，化作竹骨'],
@@ -1039,6 +1043,7 @@ function update(){
  next.hidden=!end;next.textContent=scene===5?'再启旅程':'进入'+names[scene+1]
 }
 function go(i){
+ document.body.classList.remove('finale')
  if(i===1){covered.fill(0);paintStage=-1;wakeX.fill(0);wakeY.fill(0);buildStart=performance.now()}
  audio();ascent=0;impact.fill(0);fronts.clear();rings=[];scene=i;immersion=0;p=hold=lift=0;waterAt=-1000;swipe=[];burnAt=null;jar=-1;nozzle=0;pouring=false;fill.fill(0);down=false;previous=null;locked=performance.now()+650;x=y=.5;trailX=.5;flip=polarity=1;headX=.72*W;headY=.4*H;spine=[];if(i!==4)sparks=[];hush(false)
  hero.hidden=i>=0;stage.hidden=hud.hidden=i<0
