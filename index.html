@@ -296,6 +296,9 @@ function registerFrame(points){
  }
 }
 const buildBuffer=new Float32Array(N*9),covered=new Float32Array(N+N/2)
+// The registered positions never change; a soft, local wake travels over them.
+let buildStart=0
+const wakeX=new Float32Array(N*1.5),wakeY=new Float32Array(N*1.5)
 function buildHead(ms,dt,active,width,mx,my){
  const frame=maps['1-0'],paper=maps['1-1'],color=maps['1-2']
  const h=width*.5625,cx=W*.5,cy=H*.5,scale=Math.max(.72,Math.min(1.55,width/1080))
@@ -303,6 +306,13 @@ function buildHead(ms,dt,active,width,mx,my){
  const t=ms*.001,stage=p>=1?1:0,mix=p-stage
  if(paintStage!==stage){paint.fill(0);paintStage=stage}
  const count=p>=1.3?N:N+N/2
+ const unit=Math.min(width,1050),hover=ms-moving<180
+ const breeze=active?1:hover?.42:0
+ const follow=1-Math.exp(-dt*14),settle=Math.exp(-dt*5.2)
+ const speed=Math.min(1,(Math.abs(flowX)+Math.abs(flowY))/(unit*.032))
+ const driftX=Math.max(-1,Math.min(1,flowX/(unit*.024)))
+ const driftY=Math.max(-1,Math.min(1,flowY/(unit*.024)))
+ const fadeIn=1-ease((ms-buildStart)/950)
  for(let i=0;i<count;i++){
   const bamboo=i>=N,id=bamboo?(i-N)*2:i,j=id*5,k=i*6,source=bamboo?frame:paper
   const u=source[j],v=source[j+1],px=cx+soft(u*width,W*.425),py=cy+soft(v*h,H*.31)
@@ -318,11 +328,29 @@ function buildHead(ms,dt,active,width,mx,my){
   }
   const ink=stage&&!bamboo?q:0
   const alpha=bamboo?(1-.88*q)*(1-ease((p-1)/.3)):(stage?1:q)
-  const pulse=light*alpha*(bamboo?1.46:1.09)*(.93+.25*waveSin(t*2.1+a*8))
-  buildBuffer[k]=px;buildBuffer[k+1]=py
-  for(let b=2;b<5;b++)buildBuffer[k+b]=pulse*(source[j+b]+ink*(color[j+b]-source[j+b]))
-  buildBuffer[k+5]=scale*((bamboo?2.05:2.62)+z*1.14+(r>.988?1.9:0))
-  if(!bamboo){X[i]=px;Y[i]=py;vx[i]=vy[i]=0}
+  const w=waveSin(16*u+8*v-t*1.7),flutter=waveCos(a*5+t*(1.3+r*1.8))
+  const loose=r>.93?(r-.93)*14:0
+  const lift=stage?0:4*q*(1-q)
+  const spread=unit*(.0008+.0017*(z+.5)+.021*loose*loose+.012*lift+.034*fadeIn)
+  const dx=px-mx,dy=py-my,d2=(dx*dx+dy*dy)/(radius*radius)
+  if(breeze&&d2<1){
+   const weight=(1-d2)*(1-d2)*breeze*(.22+.78*speed)*(.65+z+.4*r)
+   const push=weight*(.22+.16*flutter),swirl=weight*(.34+.16*w)
+   wakeX[i]+=follow*(weight*unit*.043*driftX+dx*push-dy*swirl-wakeX[i])
+   wakeY[i]+=follow*(weight*unit*.043*driftY+dy*push+dx*swirl-wakeY[i])
+  }else{wakeX[i]*=settle;wakeY[i]*=settle}
+  buildBuffer[k]=px+wakeX[i]+spread*flutter+unit*.0016*w
+  buildBuffer[k+1]=py+wakeY[i]+spread*waveSin(3*a+t*(1.9+z))-
+    unit*(.0017*waveCos(14*u-t*1.4)+.009*lift+.012*loose)
+  const flicker=.83+.26*waveSin(t*(1.6+r*2)+a*6)+.11*w
+  const glint=r>.984?1.4*Math.max(0,flutter)**4:0
+  const pulse=light*alpha*(bamboo?1.40:.66+.10*ink)*(flicker+glint)*(1-.45*loose)
+  for(let b=2;b<5;b++){
+   const value=source[j+b]+ink*(color[j+b]-source[j+b])
+   buildBuffer[k+b]=pulse*value*(b===2?1:b===3?.94:.88)
+  }
+  buildBuffer[k+5]=scale*((bamboo?1.99:2.06)+z*1.08+glint*.85)
+  if(!bamboo){X[i]=buildBuffer[k];Y[i]=buildBuffer[k+1];vx[i]=vy[i]=0}
  }
  present(buildBuffer.subarray(0,count*6));shower(dt,t)
 }
@@ -872,7 +900,7 @@ function update(){
  next.hidden=!end;next.textContent=scene===5?'再启旅程':'进入'+names[scene+1]
 }
 function go(i){
- if(i===1){covered.fill(0);paintStage=-1}
+ if(i===1){covered.fill(0);paintStage=-1;wakeX.fill(0);wakeY.fill(0);buildStart=performance.now()}
  audio();ascent=0;impact.fill(0);fronts.clear();rings=[];scene=i;immersion=0;p=hold=lift=0;waterAt=-1000;swipe=[];burnAt=null;jar=-1;nozzle=0;pouring=false;fill.fill(0);down=false;previous=null;locked=performance.now()+650;x=y=.5;trailX=.5;flip=polarity=1;headX=.72*W;headY=.4*H;spine=[];if(i!==4)sparks=[];hush(false)
  hero.hidden=i>=0;stage.hidden=hud.hidden=i<0
  tabs.forEach((b,j)=>b.className=j===Math.max(i,0)?'on':'')
