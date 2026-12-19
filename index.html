@@ -190,10 +190,11 @@ if(gl)try{
  view.parentNode.replaceChild(replacement,view);view=replacement
  gl=null;c=view.getContext('2d');resize()
 }
-function present(){
+const particleData=data
+function present(data=particleData){
  if(gl){
  gl.clearColor(.019,.012,.009,1);gl.clear(gl.COLOR_BUFFER_BIT)
- gl.uniform3f(screen,W,H,D);gl.bufferData(gl.ARRAY_BUFFER,data,gl.DYNAMIC_DRAW);gl.drawArrays(gl.POINTS,0,N)
+ gl.uniform3f(screen,W,H,D);gl.bufferData(gl.ARRAY_BUFFER,data,gl.DYNAMIC_DRAW);gl.drawArrays(gl.POINTS,0,data.length/6)
  }else{
  let w=view.width,h=view.height,img=c.createImageData(w,h),pixels=img.data
  new Uint32Array(pixels.buffer).fill(0xff030305)
@@ -269,6 +270,63 @@ function mountPaper(rgb,w,h){
  maps['1-1']=paper;maps['1-2']=color
 }
 
+// Register bamboo landmarks to the painted head, once, in source pixels.
+function registerFrame(points){
+ const pins=[
+ [205,64,108,72],[245,136,145,146],[308,201,207,214],[357,211,252,225],
+ [193,246,102,245],[185,289,89,298],[256,323,162,333],[301,337,212,332],
+ [320,163,235,172],[355,136,250,141],[417,99,298,104],[487,73,367,73],
+ [554,38,445,40],[644,22,550,20],[689,50,587,51],[717,93,618,91],
+ [662,130,574,143],[703,175,610,184],[661,236,566,247],[652,177,557,186],
+ [533,174,466,181],[494,173,425,181],[569,174,502,181],[530,138,462,146],
+ [532,213,465,219],[614,152,532,161],[578,208,497,221],
+ [530,245,447,254],[496,287,414,291],[537,325,449,331],[651,285,555,291],
+ [680,359,583,360],[634,339,544,343],[444,390,348,396],[521,402,432,410],
+ [381,393,285,397],[344,354,250,354],[450,269,369,275],[393,225,309,236]
+ ]
+ for(let i=0;i<points.length;i+=5){
+  const x=(points[i]/.92+.5)*833,y=points[i+1]*510+219
+  let dx=0,dy=0,sum=0
+  for(let n=0;n<pins.length;n++){
+   const pin=pins[n],a=x-pin[0],b=y-pin[1],d=24+a*a+b*b,k=1/(d*d)
+   dx+=(pin[2]-pin[0])*k;dy+=(pin[3]-pin[1])*k;sum+=k
+  }
+  points[i]=((x+dx/sum)/833-.5)*.92
+  points[i+1]=(y+dy/sum-249)/510
+ }
+}
+const buildBuffer=new Float32Array(N*9),covered=new Float32Array(N+N/2)
+function buildHead(ms,dt,active,width,mx,my){
+ const frame=maps['1-0'],paper=maps['1-1'],color=maps['1-2']
+ const h=width*.5625,cx=W*.5,cy=H*.5,scale=Math.max(.72,Math.min(1.55,width/1080))
+ const light=Math.min(1,.48+width/1250),radius=Math.min(W,H)*.158
+ const t=ms*.001,stage=p>=1?1:0,mix=p-stage
+ if(paintStage!==stage){paint.fill(0);paintStage=stage}
+ const count=p>=1.3?N:N+N/2
+ for(let i=0;i<count;i++){
+  const bamboo=i>=N,id=bamboo?(i-N)*2:i,j=id*5,k=i*6,source=bamboo?frame:paper
+  const u=source[j],v=source[j+1],px=cx+soft(u*width,W*.425),py=cy+soft(v*h,H*.31)
+  const r=seed[id],z=depth[id],a=phase[id]
+  let q=1
+  if(!bamboo||!stage){
+   const opacity=stage?paint:covered
+   const dx=px-mx,dy=py-my,rr=(dx*dx+dy*dy)/(radius*radius)
+   if(active&&mix>0&&energy>.01&&rr<1)opacity[i]=clamp(opacity[i]+dt*(8-6*rr))
+   const sheet=clamp(.5+u+.07*waveSin(22*v+9*u))
+   const pass=clamp((mix-.62*sheet-.10*r)/.28)
+   q=ease(Math.max(opacity[i],pass))
+  }
+  const ink=stage&&!bamboo?q:0
+  const alpha=bamboo?(1-.88*q)*(1-ease((p-1)/.3)):(stage?1:q)
+  const pulse=light*alpha*(bamboo?1.46:1.09)*(.93+.25*waveSin(t*2.1+a*8))
+  buildBuffer[k]=px;buildBuffer[k+1]=py
+  for(let b=2;b<5;b++)buildBuffer[k+b]=pulse*(source[j+b]+ink*(color[j+b]-source[j+b]))
+  buildBuffer[k+5]=scale*((bamboo?2.05:2.62)+z*1.14+(r>.988?1.9:0))
+  if(!bamboo){X[i]=px;Y[i]=py;vx[i]=vy[i]=0}
+ }
+ present(buildBuffer.subarray(0,count*6));shower(dt,t)
+}
+
 function sample(img,key,n,cols){
  let canvas=document.createElement('canvas'),g=canvas.getContext('2d',{willReadFrequently:true}),w=canvas.width=Math.floor(img.width/cols)-2,cut=key===1?436:Math.floor(img.height/cols),top=n>=2?cut:0,h=canvas.height=n>=2?img.height-cut:cut
  g.drawImage(img,-Math.floor(n%2*img.width/2)-1,-top)
@@ -293,6 +351,7 @@ function sample(img,key,n,cols){
  let gain=key==="soul"?.54:key===5?.58:.82
  for(let a=0;a<3;a++)target[j+2+a]=gain*rgb[k+a]/255
  }
+ if(key===1&&n===0)registerFrame(target)
  maps[key+'-'+(key===1&&n===3?2:n)]=target
 }
 async function loadArt(keys,attempt){
@@ -512,7 +571,10 @@ function loop(ms){
  face=face||headCloud(from,false);brow=brow||headCloud(maps['5-0'],true)
  }else from=null}
  let h=width*.5625,scale=Math.max(.72,Math.min(1.55,width/1080)),radius=Math.min(W,H)*.158,dt60=dt*60,damping=Math.exp(-dt*7.8),age=(ms-birth)*.001
- if(scene!==1||paintStage!==lo){if(paintStage>=0)paint.fill(0);paintStage=scene===1?lo:-1}
+ if(scene===1&&maps['1-0']&&maps['1-1']){
+  lastScene=1;init=true;buildHead(ms,dt,active,width,mx,my)
+  requestAnimationFrame(loop);return
+ }
  if(scene!==lastScene){lastScene=scene;birth=ms;age=0}
  let attract=1-Math.exp(-dt*(scene===4||scene===3&&p>=2||scene===5&&p<1.44?15:6.4)),near=active||ms-moving<450
  // Project the door leaves into depth about their fixed outer posts.
@@ -526,7 +588,6 @@ function loop(ms){
  }else{
  u=from[j];v=from[j+1];R=from[j+2];G=from[j+3];B=from[j+4]
  let q=0,bloom=0
- if(scene===1&&lo>=1)size=2.62
  if(to){
  q=clamp(((scene===3&&p<1?(p-.48)/.52:mix)-r*.76)/.24)
  if(scene===1){
@@ -541,14 +602,6 @@ function loop(ms){
  bloom=scene===1?0:q*(1-q)*4
  u+=(to[j]-u)*q;v+=(to[j+1]-v)*q
  R+=(to[j+2]-R)*q;G+=(to[j+3]-G)*q;B+=(to[j+4]-B)*q
- if(scene===1&&lo===0&&q>0){
- size+=.72*q
- if(q>.3){
- u=to[j]+(1-q)*.018*waveSin(18*to[j+1]+t*2);v=to[j+1]-(1-q)*.07
- if(q<.94){X[i]=cx+width*u;Y[i]=cy+h*v;vx[i]=vy[i]=0}
- }else{u=from[j];v=from[j+1]}
- bright*=.4+.6*Math.abs(q-.3)/.7
- }
  }
  dx=cx+u*width;dy=cy+v*h
  if(scene===0&&p<1)bloom=1-p
@@ -819,6 +872,7 @@ function update(){
  next.hidden=!end;next.textContent=scene===5?'再启旅程':'进入'+names[scene+1]
 }
 function go(i){
+ if(i===1){covered.fill(0);paintStage=-1}
  audio();ascent=0;impact.fill(0);fronts.clear();rings=[];scene=i;immersion=0;p=hold=lift=0;waterAt=-1000;swipe=[];burnAt=null;jar=-1;nozzle=0;pouring=false;fill.fill(0);down=false;previous=null;locked=performance.now()+650;x=y=.5;trailX=.5;flip=polarity=1;headX=.72*W;headY=.4*H;spine=[];if(i!==4)sparks=[];hush(false)
  hero.hidden=i>=0;stage.hidden=hud.hidden=i<0
  tabs.forEach((b,j)=>b.className=j===Math.max(i,0)?'on':'')
@@ -845,7 +899,7 @@ function act(dx,dy,dt,cam,fist=false){
  if(dx||dy||cam)finishSwipe(now);return}
  let delta=0,n=Math.floor(p)
  if(scene===0){if(!n?(!cam||fist):(!cam||!fist))delta=dt*.52}
- if(scene===1)delta=Math.min(d*.54,dt*.42)
+ if(scene===1&&maps['1-1'])delta=Math.min(d*.54,dt*.42)
  if(scene===2){
  return
  }
