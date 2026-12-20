@@ -198,6 +198,7 @@ h2{letter-spacing:.12em;color:#fff0d9;line-height:1.32;margin:.12em 0 .22em;filt
 #home,#stage{transition:opacity .35s ease,visibility .35s}
 body.finale #home,body.finale #stage{opacity:0;visibility:hidden;pointer-events:none}
 @media(prefers-reduced-motion:reduce){#home,#stage{transition:none}}
+html,body,body *{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 </style>
 <svg width="0" height="0" style="position:absolute;width:0;height:0" aria-hidden="true"><defs>
 <filter id="cutInk" x="-8%" y="-12%" width="116%" height="124%" color-interpolation-filters="sRGB">
@@ -1121,7 +1122,14 @@ function move(X,Y){
 view.onpointerdown=e=>{if(scene<0)return;zoneStart=performance.now();swipe=[];lift=0;if(view.setPointerCapture&&e.pointerId!=null)try{view.setPointerCapture(e.pointerId)}catch(err){};move(e.clientX/W,e.clientY/H);down=true;if(scene!==3&&scene!==5&&!next.hidden)finishSwipe(performance.now())}
 view.onpointermove=e=>move(e.clientX/W,e.clientY/H)
 view.onpointerup=view.onpointercancel=view.onlostpointercapture=()=>{down=false;zoneStart=performance.now()}
-if(!window.PointerEvent){
+// Keep native controls tappable; only consume long presses on the particle surface.
+view.addEventListener('contextmenu',e=>e.preventDefault())
+view.addEventListener('selectstart',e=>e.preventDefault())
+if(window.PointerEvent){
+ view.addEventListener('touchstart',e=>{
+   if(scene>=0&&e.cancelable)e.preventDefault()
+ },{passive:false})
+}else{
  const touch=(name,handler)=>view.addEventListener(name,e=>{
    if(e.cancelable)e.preventDefault()
    handler(e.changedTouches[0])
